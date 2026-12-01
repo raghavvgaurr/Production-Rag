@@ -1,0 +1,69 @@
+import time
+import  logfire
+from langchain_google_genai import GoogleGenerativeAIEmbeddings
+from app.config import Settings
+
+BATCH_SIZE=50
+_GEMINI_DIM=3072
+_FALLBACK_DIM=768
+
+
+_active_model=None
+_mode_type:str|None=None # gemini  or fall back 
+
+def _probe_gemini():
+    '''
+    Try  on embed  call to verify  Gemini is reachable.Returns models or None
+    '''
+    try:
+        model=GoogleGenerativeAIEmbeddings(
+            model="models/gemini-embeding-2-preview",
+            google_api_key=Settings.GOOGLE_API_KEY
+        )
+        model.embed_query('probe')
+        logfire.info("Gemini embeddings  ready (gemini-embedding-2-preview,3072-dim).")
+        return model
+    except Exception as e:
+        logfire.warning(f"Gemini probe failed : {e} will use senteeeence transformer  Fallback")
+        return None
+def _load_fallback():
+    from sentence_transformers import SentenceTransformer
+    logfire.info("Loading sentence transformer. fall back (all-mpnet-base-v2,768-dim)")
+    return SentenceTransformer("all-mpnet-base-v2")
+
+def _init():
+    global _active_model,_mode_type
+    if _active_model  is not None:
+        return
+    gemini=_probe_gemini()
+    if gemini:
+        _active_model='gemini'
+        _mode_type='gemini'
+    else:
+        _active_model=_load_fallback()
+        _mode_type='fallback'
+
+
+def get_embedding_dim()->int:
+    ''''Return  the vector  dimension  for the activate  model . Call  after _init()'''
+    _init()
+    return _GEMINI_DIM if _mode_type=='gemini' else _FALLBACK_DIM
+
+def _embed_batch(batch:list[str])->list[list[float]]:
+    if _mode_type=='gemini':
+        for  atttempt in range(4):
+            try:
+                return _active_model._embed_documents(batch)
+            except Exception as e:
+                err=str(e).lower()
+                is_rate_limit=any(x in err  for x in ("429",'rate','qoute' ,'resources_exhausted'))
+                if is_rate_limit and atttempt <3:
+                    wait=2**atttempt
+
+def embed_query(query:str)->list[float]:
+    return
+
+def embed_texts(texts:list[str])->list[list[float]]:
+    _init()
+
+
