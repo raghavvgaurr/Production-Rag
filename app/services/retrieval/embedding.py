@@ -49,6 +49,7 @@ def get_embedding_dim()->int:
     _init()
     return _GEMINI_DIM if _mode_type=='gemini' else _FALLBACK_DIM
 
+
 def _embed_batch(batch:list[str])->list[list[float]]:
     if _mode_type=='gemini':
         for  atttempt in range(4):
@@ -59,11 +60,33 @@ def _embed_batch(batch:list[str])->list[list[float]]:
                 is_rate_limit=any(x in err  for x in ("429",'rate','qoute' ,'resources_exhausted'))
                 if is_rate_limit and atttempt <3:
                     wait=2**atttempt
+                    logfire.warning(
+                        f"Gemini rate limit -retrying  in {wait}s"
+                        f"(attempt {atttempt+1}/4)".
+                    )
+                    time.sleep(wait)
+                else:
+                    logfire.error(f"Gemini embedding Failed : {e}")
+                    raise
+        raise RuntimeError("Gemini rate Limit persisted after 4 attempts .")
+    else:
+            return _active_model.encode(batch, show_progress_bar=False).tolist()
+     
 
 def embed_query(query:str)->list[float]:
-    return
+    _init()
+    if _mode_type=='gemini':
+        return _active_model.embed_query(query)
+    
+    return _active_model.encode([query][0].tolist())
+
 
 def embed_texts(texts:list[str])->list[list[float]]:
     _init()
+    all_embedding:list [list[float]]=[]
+    for i in range(0,len(texts),BATCH_SIZE):
+        batch=texts[i:i+BATCH_SIZE]
+        with logfire.span("Embed batches",model=_mode_type,start=1,size=len(batch)):
+            all_embedding.extend(_embed_batch(batch))
 
-
+            return all_embedding
