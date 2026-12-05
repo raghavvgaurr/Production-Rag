@@ -1,4 +1,4 @@
-from typing import Listist
+from typing import List
 import logfire
 
 
@@ -12,7 +12,28 @@ def chunk_text(text:str, chunk_size :int=1500)->List[str]:
         if not text.strip():
             return []
 
-        paragraph=text.split('\n\n')
+        paragraph=[]
+        for block in text.split('\n\n'):
+            if len(block)<chunk_size:
+                paragraph.append(block)
+                continue
+            # block too big (e.g. HTML text joined by single newlines): split it by lines,
+            # and hard-cut any single line that is still longer than chunk_size
+            piece=''
+            for line in block.split('\n'):
+                while len(line)>=chunk_size:
+                    if piece.strip():
+                        paragraph.append(piece.strip())
+                        piece=''
+                    paragraph.append(line[:chunk_size-1])
+                    line=line[chunk_size-1:]
+                if len(piece)+len(line)+1>=chunk_size:
+                    paragraph.append(piece.strip())
+                    piece=''
+                piece+=line+'\n'
+            if piece.strip():
+                paragraph.append(piece.strip())
+
         chunks=[]
         current_chunk=''
 

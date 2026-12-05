@@ -5,8 +5,8 @@ import json
 import logfire
 
 
-from qdrant_client import Qdrant_Client
-from qdrant_clinet.http import models
+from qdrant_client import QdrantClient
+from qdrant_client.http import models
 
 
 from app.config import Settings
@@ -17,13 +17,14 @@ from app.ingestion.loaders.text import parse_text
 from app.ingestion.loaders.office import parse_office
 from app.ingestion.chunking.splitter import chunk_text
 
-logfire.configure(service_name="entrprise-ingestion-service")
+logfire.configure(service_name="entrprise-ingestion-service", send_to_logfire="if-token-present")
+clean_args=sys.argv[1:]
 
 PROCESSED_DATA_DIR= "processed_data"
 
 #intialised Qdrant Clinet 
-qdrant_client=Qdrant_Client(
-    url=Settings.QDRANT_URL
+qdrant_client=QdrantClient(
+    url=Settings.QDRANT_URL,
     api_key=Settings.QDRANT_API_KEY,
 )
 
@@ -61,6 +62,7 @@ def  process_file(file_path:str,filename:str,source_type:str):
 
             if not  full_text or not full_text.strip():
                 logfire.warning(f'No Text extracted from {filename}-skipping')
+                return
 
 
             # chunking the text
@@ -83,16 +85,25 @@ def  process_file(file_path:str,filename:str,source_type:str):
                         id=str(uuid.uuid4()),
                         vector=vector,
                         payload={
-                            'text':chunk,
+                            'text':chunk_text,
                             'source':filename,
                             'source_type':source_type
                         },
                     )
-                    for chunk,vector in zip[tuple](chunk,embedding)
+                    for chunk_text,vector in zip(chunk,embedding)
                 ]
 
+                # re-running the same file replaces its old chunks instead of duplicating them
+                qdrant_client.delete(
+                    collection_name=Settings.QDRANT_COLLECTION,
+                    points_selector=models.FilterSelector(
+                        filter=models.Filter(must=[
+                            models.FieldCondition(key='source', match=models.MatchValue(value=filename))
+                        ])
+                    ),
+                )
                 qdrant_client.upsert(
-                    collection_name=Settings.QDRANT_COLLEVCTION,
+                    collection_name=Settings.QDRANT_COLLECTION,
                     points=points,
                 )
 
@@ -114,17 +125,27 @@ def run_universal_ingestion(base_dir:str,explict_Source_type:str =None, wipe :bo
     '''. Scan page directory maps sub folders.too source types and ingest all documents. Pass `--wipe` to drop and recreate the quadrant collection before ingestion. '''
 
     with logfire.span("Universal  INgestion Started ",base_directory=base_dir):
+        if wipe and qdrant_client.collection_exists(Settings.QDRANT_COLLECTION):
+            qdrant_client.delete_collection(Settings.QDRANT_COLLECTION)
+            logfire.info(f"--wipe: deleted collection '{Settings.QDRANT_COLLECTION}'")
+
         # recreate collection-dimension resolved at runtime after embedding most probe.
         if not qdrant_client.collection_exists(Settings.QDRANT_COLLECTION):
             dim=get_embedding_dim()
             qdrant_client.create_collection(
                 collection_name=Settings.QDRANT_COLLECTION,
-                vector_config=models.VectorParams(size=dim,distance=models.Distance.COSINE),
-            ),
-            logfire.info(
-                f"Created Collection"{Settings.QDRANT_COLLECTION},
-                f"({dim}-dim, Cosine )"
+                vectors_config=models.VectorParams(size=dim,distance=models.Distance.COSINE),
             )
+            logfire.info(f"Created Collection'{Settings.QDRANT_COLLECTION}'"
+                        f'({dim}-dim, Cosine )'
+            )
+
+        # index on 'source' so the per-file delete above can filter on it
+        qdrant_client.create_payload_index(
+            collection_name=Settings.QDRANT_COLLECTION,
+            field_name='source',
+            field_schema=models.PayloadSchemaType.KEYWORD,
+        )
 
         subdirs=[
             d for d in os.listdir(base_dir)
@@ -137,8 +158,9 @@ def run_universal_ingestion(base_dir:str,explict_Source_type:str =None, wipe :bo
             else:
                 base_name=os.path.basename(os.path.normpath(base_dir)).lower()
                 source_type=(
-                    'true ' if true in base_name
-                    else 'genral'
+                    'true' if 'true' in base_name
+                    else "noisy" if 'noisy' in base_name
+                    else 'general'
                 )
             logfire.info(f"No sub-folders found - processing '{base_dir}' as '{source_type}'  .")
             process_directory(base_dir,source_type)
@@ -147,6 +169,23 @@ def run_universal_ingestion(base_dir:str,explict_Source_type:str =None, wipe :bo
                 source_type=(
                     'true' if 'true' in subdir.lower()
                     else 'noisy' if 'noisy' in subdir.lower()
-                )
-                process_directory(os.path.join(base_dir),source_type)
+                    else  subdir
 
+                )
+                process_directory(os.path.join(base_dir, subdir),source_type)
+
+
+
+if __name__=='__main__':
+    wipe_requested='--wipe' in sys.argv
+    clean_args=[a for a in sys.argv if a !='--wipe']
+    target_dir=clean_args[1] if len(clean_args) > 1 else 'DATA'
+    explicit_type=clean_args[2] if  len(clean_args) > 2 else None
+    if not  os.path.exists(target_dir):
+        print(f"Error: path '{target_dir}' does not exists")
+        sys.exit(1)
+
+    run_universal_ingestion(target_dir,explict_Source_type=explicit_type,wipe=wipe_requested)
+    logfire.info("Ingestion job completed")
+
+    #python -m app.ingestion.processor DATA/true_data true

@@ -1,9 +1,10 @@
+import re
 import time
 import  logfire
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from app.config import Settings
 
-BATCH_SIZE=50
+BATCH_SIZE=20  # smaller batches stay under the free-tier tokens-per-minute limit
 _GEMINI_DIM=3072
 _FALLBACK_DIM=768
 
@@ -17,8 +18,8 @@ def _probe_gemini():
     '''
     try:
         model=GoogleGenerativeAIEmbeddings(
-            model="models/gemini-embeding-2-preview",
-            google_api_key=Settings.GOOGLE_API_KEY
+            model="models/gemini-embedding-2-preview",
+            google_api_key=Settings.GEMINI_API_KEY
         )
         model.embed_query('probe')
         logfire.info("Gemini embeddings  ready (gemini-embedding-2-preview,3072-dim).")
@@ -37,7 +38,7 @@ def _init():
         return
     gemini=_probe_gemini()
     if gemini:
-        _active_model='gemini'
+        _active_model=gemini
         _mode_type='gemini'
     else:
         _active_model=_load_fallback()
@@ -50,25 +51,39 @@ def get_embedding_dim()->int:
     return _GEMINI_DIM if _mode_type=='gemini' else _FALLBACK_DIM
 
 
+_MAX_ATTEMPTS=6
+
+
+def _retry_wait(err:str, attempt:int)->float:
+    '''Use the retryDelay Gemini sends back (e.g. 'retryDelay': '17s'); otherwise back off 15s, 30s, 45s...'''
+    m=re.search(r"retrydelay'?\"?\s*:\s*'?\"?(\d+(?:\.\d+)?)s", err)
+    if m:
+        return float(m.group(1)) + 2
+    return 15 * (attempt + 1)
+
+
 def _embed_batch(batch:list[str])->list[list[float]]:
     if _mode_type=='gemini':
-        for  atttempt in range(4):
+        for  atttempt in range(_MAX_ATTEMPTS):
             try:
-                return _active_model._embed_documents(batch)
+                return _active_model.embed_documents(batch)
             except Exception as e:
                 err=str(e).lower()
-                is_rate_limit=any(x in err  for x in ("429",'rate','qoute' ,'resources_exhausted'))
-                if is_rate_limit and atttempt <3:
-                    wait=2**atttempt
+                is_rate_limit=any(x in err  for x in ("429",'rate limit','quota' ,'resource_exhausted'))
+                if is_rate_limit and 'perday' in err.replace('_','').replace(' ',''):
+                    logfire.error("Gemini DAILY quota is used up - try again tomorrow or use another API key")
+                    raise
+                if is_rate_limit and atttempt < _MAX_ATTEMPTS-1:
+                    wait=_retry_wait(err, atttempt)
                     logfire.warning(
-                        f"Gemini rate limit -retrying  in {wait}s"
-                        f"(attempt {atttempt+1}/4)".
+                        f"Gemini rate limit -retrying  in {wait:.0f}s"
+                        f"(attempt {atttempt+1}/{_MAX_ATTEMPTS})"
                     )
                     time.sleep(wait)
                 else:
                     logfire.error(f"Gemini embedding Failed : {e}")
                     raise
-        raise RuntimeError("Gemini rate Limit persisted after 4 attempts .")
+        raise RuntimeError(f"Gemini rate Limit persisted after {_MAX_ATTEMPTS} attempts .")
     else:
             return _active_model.encode(batch, show_progress_bar=False).tolist()
      
@@ -78,7 +93,7 @@ def embed_query(query:str)->list[float]:
     if _mode_type=='gemini':
         return _active_model.embed_query(query)
     
-    return _active_model.encode([query][0].tolist())
+    return _active_model.encode([query], show_progress_bar=False)[0].tolist()
 
 
 def embed_texts(texts:list[str])->list[list[float]]:
@@ -86,7 +101,9 @@ def embed_texts(texts:list[str])->list[list[float]]:
     all_embedding:list [list[float]]=[]
     for i in range(0,len(texts),BATCH_SIZE):
         batch=texts[i:i+BATCH_SIZE]
-        with logfire.span("Embed batches",model=_mode_type,start=1,size=len(batch)):
+        with logfire.span("Embed batches",model=_mode_type,start=i,size=len(batch)):
             all_embedding.extend(_embed_batch(batch))
 
-            return all_embedding
+    return all_embedding
+
+

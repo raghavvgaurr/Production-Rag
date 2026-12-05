@@ -13,16 +13,15 @@ def parse_html(file_path:str):
             soup=BeautifulSoup(content,"html.parser")
 
             #1 Remove Junk (Scripts,Style,Metadata)
-            for scripts in soup[Tag](["scripts","style","meta","noscript"]):
-                scripts.decompose()
+            for element in soup.find_all(["script", "style", "meta", "noscript"]):
+                element.decompose()
 
             #2 Extract Text 
             text=soup.get_text(separator='\n')
 
             #3 clean whitespace (collapse   muliple newlines)
-            lines=(lines.strip() for  line in  text.splitlines())
-            chunks=(phrases.strip() for line in lines for phrases in line.split(" "))
-            text_clean='\n'.join(chunk for chunk in chunks if chunk )
+            lines=(line.strip() for line in text.splitlines())
+            text_clean='\n'.join(line for line in lines if line)
             return text_clean
 
         except Exception as e:

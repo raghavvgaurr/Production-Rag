@@ -221,3 +221,5 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+# Generated chunk output (rebuilt on every ingestion run)
+processed_data/
