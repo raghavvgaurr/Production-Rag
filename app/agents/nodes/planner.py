@@ -8,7 +8,7 @@ import logfire
 llm=ChatGroq(api_key=Settings.GROQ_API_KEY,model=Settings.GROQ_MODEL)
 
 def Planner_node(state:AgentState):
-    '''The planner decides whether the search  is needed  based on  the ENTIRE CPONVERSATION '''
+    '''The planner decides whether the search  is needed  based on  the ENTIRE CONVERSATION '''
 
     # Get Conversation History(excluding the  latest message)
     history=''

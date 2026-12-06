@@ -18,4 +18,5 @@ dependencies = [
     "python-pptx>=1.0.0",
     "langchain-groq>=1.2.1",
     "flashrank>=0.2.10",
+    "langgraph>=1.2.25",
 ]
