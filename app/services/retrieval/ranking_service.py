@@ -51,16 +51,16 @@ def rerank_documents(query:str,documents:list[str],top_n:int=5)-> list[str]:
 
 
         reranked_docs=[]
-        for res in results[:top_n]
-        reranked_docs.append([res['text']])
+        for res in results[:top_n]:
+            reranked_docs.append(res['text'])
 
         duration=time.time()-start_time
         top_score=results[0]['score'] if results else 'N/A'
-        logfire.info(f'[Reranker] Done  in  {duration:.2f}s Top Semantic  Score:')
+        logfire.info(f'[Reranker] Done  in  {duration:.2f}s Top Semantic  Score: {top_score}')
 
         return reranked_docs
 
     except Exception as e:
-        logfire.eror(f"[Reranker] SEmantic Reranking failed {e} ")
+        logfire.error(f"[Reranker] SEmantic Reranking failed {e} ")
 
         return documents

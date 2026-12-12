@@ -16,7 +16,7 @@ def Planner_node(state:AgentState):
         role='User' if msg['role']=='user' else 'Assistant'
         history+=f'{role}:{msg['content']}\n'
 
-    user_message=state['messages'][-1]['content'] if state['messages']==True else None
+    user_message=state['messages'][-1]['content'] if state['messages'] else None
 
     prompt=f'''
     You are  aaan intelligent  Assistant Planner .
@@ -34,11 +34,11 @@ def Planner_node(state:AgentState):
     Networking  that requires  fresh  documentation,
     output  a refined  search query. 
     
-    Output ONLY 'COVERSATIONAL' or the search query.'''
+    Output ONLY 'CONVERSATIONAL' or the search query.'''
 
     with logfire.span(" Planner  Decision"):
         decision=llm.invoke(prompt).content.strip()
-        logfire.info(f'Intent  identified :' {decision})
+        logfire.info(f'Intent  identified : {decision}')
 
     if decision=='CONVERSATIONAL':
         return{

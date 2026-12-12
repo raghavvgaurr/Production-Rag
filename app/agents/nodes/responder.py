@@ -20,7 +20,7 @@ def genrate_node(state:AgentState):
 
     user_msg=state['messages'][-1]['content'] if state['messages'] else ''
 
-    if query=='CONERSATIONAL':
+    if query=='CONVERSATIONAL':
         logfire.info('Genrating  conversational  response  using memory.')
         prompt=f'''
         Youa are a friendly  and helpful  Entreprise AI Assisatnt .
@@ -56,16 +56,23 @@ def genrate_node(state:AgentState):
         USER QUESTION :
         "{user_msg}"'''
 
-        with logfire.span(" LLM Synthesis"):
-            try:
-                content=llm.invoke(prompt).content
-                logfire.info("Response  synthesised  via LLM ")
+    # Both branches (conversational and technical) share the same LLM call
+    with logfire.span(" LLM Synthesis"):
+        try:
+            content=llm.invoke(prompt).content
+            logfire.info("Response  synthesised  via LLM ")
 
-                return{
-                    'final_answer':content,
-                    'status':"REsponse  genrated .",
-                    'plan':state['plan'],
-                    'messages':[{'role':'assistant','content':content}]
-                }
-            except Exception as e:
-                logfire.error(f'LLM Genration Failed : {e}')
+            return{
+                'final_answer':content,
+                'status':"REsponse  genrated .",
+                'plan':state['plan'],
+                'messages':[{'role':'assistant','content':content}]
+            }
+        except Exception as e:
+            logfire.error(f'LLM Genration Failed : {e}')
+            # Return a state update instead of None, otherwise LangGraph crashes
+            return{
+                'final_answer':"Sorry, I could not generate an answer right now. Please try again.",
+                'status':'error',
+                'plan':state['plan']+['LLM call failed'],
+            }

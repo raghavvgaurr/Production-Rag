@@ -2,11 +2,11 @@ import logfire
 from qdrant_client import QdrantClient
 from tenacity import before_sleep_log, retry, stop_after_attempt, wait_exponential
 
-from app.config import settings
+from app.config import Settings
 from app.services.retrieval.embedding import embed_query
 
 # Initialize Qdrant Client
-client = QdrantClient(url=settings.QDRANT_URL, api_key=settings.QDRANT_API_KEY)
+client = QdrantClient(url=Settings.QDRANT_URL, api_key=Settings.QDRANT_API_KEY)
 
 
 @retry(
@@ -21,7 +21,7 @@ def _search_enterprise_knowledge(query: str, limit: int = 8):
 
     # Using query_points - the modern standard for Qdrant
     response = client.query_points(
-        collection_name=settings.QDRANT_COLLECTION,
+        collection_name=Settings.QDRANT_COLLECTION,
         query=query_vector,
         limit=limit,
         with_payload=True,  # JSON
